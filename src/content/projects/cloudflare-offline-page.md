@@ -1,0 +1,29 @@
+---
+title: "Outage notification page for my self-hosted services"
+summary: "A Cloudflare Worker that shows a clear outage notice and a report form when my home server is down, instead of a generic Cloudflare error."
+tags: ["Cloudflare Workers", "JavaScript", "DNS", "Incident response"]
+order: 2
+---
+
+All 13 of my public services (media, photos, documents, password management, search, and others) run through a single Cloudflare Tunnel to a single server. When that server or one of its containers went down, users got a generic Cloudflare 5xx error. They had no way to tell whether the problem was their device, their network, or the server, and no simple way to report it.
+
+## The Worker
+
+I deployed a Cloudflare Worker in front of the tunnel at Cloudflare's edge, attached to each public hostname through a Workers Route.
+
+When the origin responds normally, the Worker passes the request through unchanged. When it does not (an upstream 502, 503, or 504, any status from 521 to 527, a 530, or a failed connection), the Worker returns a 503 with a short page that names the service and links to a report form. The form link is pre-filled with the hostname, so each report identifies the affected service.
+
+Because Cloudflare serves the page, it stays up even when the server is fully powered off.
+
+## Choices I made
+
+- Workers Routes instead of DNS changes. Pointing DNS records at the Worker would have broken the tunnel's ingress rules. A route sits in front of existing traffic and can be removed with a single API call.
+- One route per hostname. A wildcard route requires the paid Workers plan, and thirteen individual routes fit well within the free tier.
+- Configuration kept out of the code. The form URL and per-site wording live as JSON in a plain-text environment binding, so updates do not require a code change.
+- Output escaping. Hostnames and configuration values are HTML-escaped before rendering, which I verified in the rendered output as well as in the code.
+
+## Testing it
+
+To test the outage path without taking anything offline, I pointed one service's tunnel ingress at an unused port, confirmed that the outage page and pre-filled form appeared, and then restored the ingress. I also confirmed that healthy services continued to return their normal status codes.
+
+The gap is that I still hear about an outage from a user. External monitoring is one of the jobs for the offsite node I am setting up.
